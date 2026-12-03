@@ -13,12 +13,14 @@ export interface CardLook {
 	compact: boolean;
 	/** Thumbnails on, and this host not on the no-image list. */
 	showImage: boolean;
+	/** The author's text of a `[text](url)` link; it wins over the page title. */
+	label?: string;
 }
 
 /** Identity of what a card shows, so editors and Reading view skip re-renders that change nothing. */
 export function cardKey(meta: LinkMetadata | null, look: CardLook): string {
 	if (!meta) return `loading|${look.compact}`;
-	return [meta.url, meta.title, meta.description, meta.image, meta.favicon, meta.fileKind, look.compact, look.showImage].join("|");
+	return [meta.url, meta.title, meta.description, meta.image, meta.favicon, meta.fileKind, look.compact, look.showImage, look.label ?? ""].join("|");
 }
 
 /**
@@ -34,12 +36,12 @@ export function renderCard(el: HTMLElement, meta: LinkMetadata, look: CardLook):
 
 	const kind = fileKindOf(meta);
 	const body = el.createDiv({ cls: "lpk-card-body" });
-	const title = meta.title?.trim() || displayUrl(meta.url);
+	const title = look.label?.trim() || meta.title?.trim() || displayUrl(meta.url);
 	body.createDiv({ cls: "lpk-card-title", text: title });
 	if (!look.compact) {
 		const description = meta.description?.trim() || (kind ? t(`file.${kind}`) : "");
 		// Many sites repeat the title as the description; saying it twice adds nothing.
-		if (description && description !== title) body.createDiv({ cls: "lpk-card-desc", text: description });
+		if (description && description !== title && description !== meta.title?.trim()) body.createDiv({ cls: "lpk-card-desc", text: description });
 		else el.addClass("no-desc");
 	}
 	const footer = body.createDiv({ cls: "lpk-card-meta" });

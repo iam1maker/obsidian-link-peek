@@ -134,7 +134,24 @@ Preview, Reading view and Canvas; URL Enricher's card style is Live Preview only
 - [x] 0.4.2: Feedback section in settings (bug report, feature request), bilingual issue forms, Discussions.
 - [x] 0.4.3: favicons keep their size when the theme stretches note images (Minimal Theme Settings "Maximize media", on by default); favicon `<img>`s carry width/height attributes.
 
-**Idea for later, separate from 0.4.** Render existing Auto Card Link `cardlink` code blocks
+## 0.5 — text links as cards
+
+Requested in issue #4 (2026-11-30): `[text](url)` alone on its line should become a card too,
+since most links in notes are written that way and pasting often produces them. Opt-in toggle
+"Text links too" under Link cards, off by default.
+
+- [x] Same "standalone" rules as bare URLs (own line, own paragraph, outside lists, quotes,
+  tables, code and comments). Image links, links wrapping an image (badges), links with a
+  `"title"`, `(<url>)` targets and two links on one line are left alone.
+- [x] The card title is the author's link text (emphasis, code and escapes removed), per the
+  0.3 rule that `[text](url)` keeps its text; image, description and site come from the page.
+- [x] Alt-click and "Edit URL" put the caret on the URL inside `( )`, not at the line start.
+- [x] Flipping the toggle only redraws: Live Preview always collects text-link lines and
+  Reading view always registers them; the setting decides at draw time.
+- [x] Unit tests for the line rules, e2e scenarios for the toggle, Live Preview, Alt-click and
+  Reading view.
+
+ Render existing Auto Card Link `cardlink` code blocks
 read-only, so its users can switch without rewriting notes. Both plugins would register the
 same code-block language; Link Peek must stand down when Auto Card Link is enabled.
 

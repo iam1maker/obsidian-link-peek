@@ -12,7 +12,7 @@ Hover an external link in Obsidian to see a preview card with the page's title, 
 
 ## Link cards
 
-A URL that sits alone on its line can show as a card, like a bookmark. Turn it on under Settings → Link Peek → Link cards. Links to files (PDF, archives, video) show the file name and type and are never downloaded.
+A URL that sits alone on its line can show as a card, like a bookmark. Turn it on under Settings → Link Peek → Link cards. A `[text](url)` link alone on its line can become a card too (the *Text links too* toggle); the card keeps your link text as its title. Links in lists, quotes and tables stay as they are. Links to files (PDF, archives, video) show the file name and type and are never downloaded.
 
 ![A URL on its own line becomes a card](https://raw.githubusercontent.com/iam1maker/obsidian-link-peek/main/docs/images/link-cards.gif)
 

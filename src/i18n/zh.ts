@@ -40,6 +40,9 @@ export const zh: Record<MessageKey, string> = {
 		"把单独占一行的 URL 显示成带图片、标题和摘要的卡片。笔记内容不会改变，把光标放到这一行就能编辑 URL。上面的紧凑卡片和图片设置同样生效。",
 	"settings.cards.cached": "仅已预览过的链接显示卡片（不额外发送请求）",
 	"settings.cards.fetch": "抓取并显示屏幕上链接的卡片",
+	"settings.cardTextLinks.name": "文字链接也显示卡片",
+	"settings.cardTextLinks.desc":
+		"单独占一行的 [文字](url) 链接也显示成卡片，卡片标题用你写的链接文字。列表、引用和表格里的链接保持原样。",
 	"settings.canvas.name": "在白板中预览",
 	"settings.canvas.desc": "白板里的链接卡片，以及文本卡片中的链接，也显示预览。",
 	"settings.excluded.name": "排除的域名",

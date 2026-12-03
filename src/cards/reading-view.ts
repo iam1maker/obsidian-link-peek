@@ -1,6 +1,6 @@
 import { MarkdownRenderChild, type Plugin } from "obsidian";
 import { divFor, openUrl, showLinkMenu } from "../inline/chip";
-import { isBareAnchor } from "../inline/classify";
+import { isBareAnchor, isHttpUrl } from "../inline/classify";
 import type { InlineContext } from "../inline/context";
 import type { LinkMetadata } from "../metadata/types";
 import { isExcluded } from "../settings";
@@ -10,7 +10,7 @@ import { cardKey, renderCard, renderSkeleton } from "./render";
 const SKIP_CONTAINERS = "li, blockquote, td, th, .callout";
 
 /**
- * One paragraph holding nothing but a bare URL. The paragraph stays in the DOM,
+ * One paragraph holding nothing but one external link. The paragraph stays in the DOM,
  * hidden, so Obsidian's own handling of it is untouched and switching cards
  * off just shows it again.
  */
@@ -21,6 +21,8 @@ class CardReadingChild extends MarkdownRenderChild {
 	constructor(
 		private paragraph: HTMLElement,
 		private url: string,
+		/** The link text of a `[text](url)` paragraph; absent for a bare URL. */
+		private label: string | undefined,
 		private sourcePath: string,
 		private ctx: InlineContext,
 	) {
@@ -39,7 +41,10 @@ class CardReadingChild extends MarkdownRenderChild {
 	private apply(): void {
 		const settings = this.ctx.settings();
 		const wanted =
-			settings.blockCards !== "off" && !this.ctx.optedOut(this.sourcePath) && !isExcluded(this.url, settings.excludedDomains);
+			settings.blockCards !== "off" &&
+			(this.label === undefined || settings.cardTextLinks) &&
+			!this.ctx.optedOut(this.sourcePath) &&
+			!isExcluded(this.url, settings.excludedDomains);
 		const result = wanted ? this.ctx.service.get(this.url) : null;
 		let meta: LinkMetadata | null;
 		if (result?.ok) meta = result.meta;
@@ -50,7 +55,11 @@ class CardReadingChild extends MarkdownRenderChild {
 		}
 		if (!meta) this.ctx.prefetch.enqueue([this.url]);
 
-		const look = { compact: settings.compactCards, showImage: settings.showImages && !isExcluded(this.url, settings.noImageDomains) };
+		const look = {
+			compact: settings.compactCards,
+			showImage: settings.showImages && !isExcluded(this.url, settings.noImageDomains),
+			label: this.label,
+		};
 		const key = cardKey(meta, look);
 		if (key === this.shown) return;
 		this.shown = key;
@@ -80,16 +89,23 @@ class CardReadingChild extends MarkdownRenderChild {
 	}
 }
 
-/** The URL when `p` is exactly one bare external link and nothing else. */
-function standaloneAnchorUrl(p: HTMLElement): string | null {
+/**
+ * The link when `p` is exactly one external link and nothing else: a bare URL,
+ * or a `[text](url)` link (with its text as `label`). Links wrapping an image
+ * (badges) are left alone. Whether text links become cards is decided later,
+ * from the settings, so flipping the setting needs no re-render.
+ */
+function standaloneAnchor(p: HTMLElement): { url: string; label?: string } | null {
 	if (p.closest(SKIP_CONTAINERS)) return null;
 	const anchors = p.querySelectorAll<HTMLAnchorElement>("a.external-link");
 	if (anchors.length !== 1) return null;
 	const a = anchors[0];
 	const url = a.getAttribute("href") ?? "";
 	const text = a.textContent ?? "";
-	if (!isBareAnchor(text, url) || (p.textContent ?? "").trim() !== text.trim()) return null;
-	return url;
+	if (!isHttpUrl(url) || (p.textContent ?? "").trim() !== text.trim()) return null;
+	if (isBareAnchor(text, url)) return { url };
+	if (a.querySelector("img")) return null;
+	return { url, label: text.trim() };
 }
 
 /**
@@ -100,8 +116,8 @@ export function registerReadingCards(plugin: Plugin, ctx: InlineContext): void {
 	plugin.registerMarkdownPostProcessor((el, mdCtx) => {
 		const paragraphs = el.matches("p") ? [el] : Array.from(el.querySelectorAll<HTMLElement>(":scope > p"));
 		for (const p of paragraphs) {
-			const url = standaloneAnchorUrl(p);
-			if (url) mdCtx.addChild(new CardReadingChild(p, url, mdCtx.sourcePath, ctx));
+			const link = standaloneAnchor(p);
+			if (link) mdCtx.addChild(new CardReadingChild(p, link.url, link.label, mdCtx.sourcePath, ctx));
 		}
 	});
 }

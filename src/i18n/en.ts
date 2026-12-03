@@ -38,6 +38,9 @@ export const en = {
 		"Show a URL that sits alone on its line as a card with image, title and description. The note is not changed; put the cursor on the line to edit the URL. Compact cards and the image settings above apply here too.",
 	"settings.cards.cached": "Card for links already previewed (no extra requests)",
 	"settings.cards.fetch": "Fetch and show cards for links on screen",
+	"settings.cardTextLinks.name": "Text links too",
+	"settings.cardTextLinks.desc":
+		"Also show a [text](url) link that sits alone on its line as a card. The card keeps your link text as its title. Links in lists, quotes and tables stay as they are.",
 	"settings.canvas.name": "Preview in Canvas",
 	"settings.canvas.desc": "Also show cards for Canvas link nodes and links inside Canvas text nodes.",
 	"settings.excluded.name": "Excluded domains",

@@ -27,6 +27,7 @@
 		main: `${prefix}Link Peek e2e fixture.md`,
 		optOut: `${prefix}Link Peek e2e opt-out.md`,
 		cards: `${prefix}Link Peek e2e cards.md`,
+		textCards: `${prefix}Link Peek e2e text cards.md`,
 	};
 	const UNREACHABLE = `${BASE}/unreachable`;
 
@@ -72,6 +73,22 @@
 		"",
 		"end",
 	].join("\n");
+	// Text-link cards: only the first link stands alone; the list item, the badge and the
+	// two-links line stay links. Its card is titled with the link text, markup removed.
+	const TEXT_CARDS = [
+		"Intro paragraph.",
+		"",
+		`[Alpha **bold** text](${url("alpha")})`,
+		"",
+		`- [Beta in a list](${url("beta")})`,
+		"",
+		`[![badge](${BASE}/badge.svg)](${url("gamma")})`,
+		"",
+		`[Delta one](${url("delta")}) [Alpha again](${url("alpha")})`,
+		"",
+		"end",
+	].join("\n");
+	const TEXT_TITLE = "Alpha bold text";
 	const cardsIn = (root) => [...root.querySelectorAll(".lpk-card")].filter((card) => card.offsetParent !== null);
 	const cardTitles = (root) => cardsIn(root).map((card) => card.querySelector(".lpk-card-title")?.textContent);
 
@@ -146,10 +163,11 @@
 			compactCards: false,
 			showImages: true,
 			blockCards: "off",
+			cardTextLinks: false,
 		});
 		await plugin.saveSettings();
 
-		for (const [key, content] of [["main", FIXTURE], ["optOut", OPT_OUT], ["cards", CARDS]]) {
+		for (const [key, content] of [["main", FIXTURE], ["optOut", OPT_OUT], ["cards", CARDS], ["textCards", TEXT_CARDS]]) {
 			const existing = app.vault.getFileByPath(paths[key]);
 			if (existing) await app.vault.modify(existing, content);
 			else await app.vault.create(paths[key], content);
@@ -357,6 +375,59 @@
 			await plugin.saveSettings();
 			await waitFor(() => cardsIn(leaf.view.containerEl).length === 0, "cards to disappear");
 			await waitFor(() => chipsIn(leaf.view.containerEl).some((c) => hrefOf(c) === url("alpha")), "alpha to fall back to a title");
+		});
+
+		let textLeaf = null;
+		test("text links alone on a line stay links until their toggle is on", async () => {
+			plugin.settings.blockCards = "cached";
+			plugin.settings.cardTextLinks = false;
+			await plugin.saveSettings();
+			textLeaf = await openNote(paths.textCards);
+			leaves.push(textLeaf);
+			textLeaf.view.editor.setCursor({ line: TEXT_CARDS.split("\n").length - 1, ch: 0 });
+			await sleep(600);
+			assert(cardsIn(textLeaf.view.containerEl).length === 0, "a text link became a card with the toggle off");
+		});
+
+		test("with the toggle on, only the standalone text link becomes a card, titled with its text", async () => {
+			await show(textLeaf);
+			plugin.settings.cardTextLinks = true;
+			await plugin.saveSettings();
+			await waitFor(() => cardsIn(textLeaf.view.containerEl).length > 0, "a text-link card");
+			await sleep(300);
+			sameSet(cardTitles(textLeaf.view.containerEl), [TEXT_TITLE], "text card titles");
+			const desc = cardsIn(textLeaf.view.containerEl)[0].querySelector(".lpk-card-desc")?.textContent;
+			assert(desc === `${PAGES.alpha} description`, `card description was ${desc}`);
+		});
+
+		test("Alt-click on a text-link card puts the caret on its URL", async () => {
+			await show(textLeaf);
+			const card = await waitFor(() => cardsIn(textLeaf.view.containerEl)[0], "the text card");
+			card.dispatchEvent(new MouseEvent("mousedown", { button: 0, altKey: true, bubbles: true }));
+			const editor = textLeaf.view.editor;
+			await waitFor(() => editor.getCursor().line === 2, "caret on the card line");
+			const ch = editor.getCursor().ch;
+			assert(ch === editor.getLine(2).indexOf(url("alpha")), `caret at ch ${ch}, not on the URL`);
+			await waitFor(() => cardsIn(textLeaf.view.containerEl).length === 0, "the card to reveal its source");
+			editor.setCursor({ line: TEXT_CARDS.split("\n").length - 1, ch: 0 });
+			await waitFor(() => cardsIn(textLeaf.view.containerEl).length === 1, "the card to return");
+		});
+
+		test("Reading view draws the text-link card, and the toggle takes it away", async () => {
+			await show(textLeaf);
+			await setMode(textLeaf, "reading");
+			const view = textLeaf.view.containerEl.querySelector(".markdown-reading-view");
+			const titles = await waitFor(() => {
+				const found = cardTitles(view);
+				return found.length >= 1 && found;
+			}, "a reading-view text card");
+			sameSet(titles, [TEXT_TITLE], "reading text card titles");
+			plugin.settings.cardTextLinks = false;
+			await plugin.saveSettings();
+			await waitFor(() => cardTitles(view).length === 0, "the reading-view text card to go");
+			const link = [...view.querySelectorAll("a.external-link")].find((a) => a.getAttribute("href") === url("alpha"));
+			assert(link && link.offsetParent !== null, "the text link did not come back");
+			await setMode(textLeaf, "live");
 		});
 
 		// ---- run -------------------------------------------------------------------

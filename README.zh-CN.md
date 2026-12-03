@@ -12,7 +12,7 @@
 
 ## 链接卡片
 
-单独占一行的 URL 可以显示成卡片，类似书签。在 设置 → Link Peek → 链接卡片 里开启。指向文件的链接（PDF、压缩包、视频等）只显示文件名和类型，不会下载文件。
+单独占一行的 URL 可以显示成卡片，类似书签。在 设置 → Link Peek → 链接卡片 里开启。单独占一行的 `[文字](url)` 链接也可以显示成卡片（打开「文字链接也显示卡片」），卡片标题用你写的链接文字。列表、引用和表格里的链接保持原样。指向文件的链接（PDF、压缩包、视频等）只显示文件名和类型，不会下载文件。
 
 ![单独成行的 URL 显示成卡片](https://raw.githubusercontent.com/iam1maker/obsidian-link-peek/main/docs/images/link-cards.gif)
 

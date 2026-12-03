@@ -45,6 +45,8 @@ export interface LinkPeekSettings {
 	inlineMaxTitle: number;
 	/** URLs alone on their own line drawn as cards; same three modes as the inline titles. */
 	blockCards: InlineTitlesMode;
+	/** Also draw `[text](url)` links alone on their line as cards, titled with the link text. */
+	cardTextLinks: boolean;
 	/** The mode the toggle command restores when turning cards back on. */
 	blockLastMode: Exclude<InlineTitlesMode, "off">;
 }
@@ -67,6 +69,7 @@ export const DEFAULT_SETTINGS: LinkPeekSettings = {
 	inlineFavicons: false,
 	inlineMaxTitle: 60,
 	blockCards: "off",
+	cardTextLinks: false,
 	blockLastMode: "cached",
 };
 
@@ -249,6 +252,12 @@ export class LinkPeekSettingTab extends PluginSettingTab {
 								fetch: t("settings.cards.fetch"),
 							},
 						},
+					},
+					{
+						name: t("settings.cardTextLinks.name"),
+						desc: t("settings.cardTextLinks.desc"),
+						aliases: ["markdown link", "text link"],
+						control: { type: "toggle", key: "cardTextLinks", defaultValue: DEFAULT_SETTINGS.cardTextLinks },
 					},
 				],
 			},

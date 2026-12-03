@@ -24,10 +24,16 @@ interface Candidate {
 	url: string;
 	lineFrom: number;
 	lineTo: number;
+	/** Set for a `[text](url)` line: the author's text, used as the card title. */
+	label?: string;
 }
 
 interface CardsState {
-	/** Standalone URL lines, recomputed only when the document or its parse changes. */
+	/**
+	 * Standalone link lines, recomputed only when the document or its parse changes.
+	 * `[text](url)` lines are always collected and filtered by the setting when drawn,
+	 * so flipping the setting needs only a redraw.
+	 */
 	candidates: Candidate[];
 	decorations: DecorationSet;
 }
@@ -36,8 +42,11 @@ function isLivePreview(state: EditorState): boolean {
 	return state.field(editorLivePreviewField, false) ?? false;
 }
 
-/** Whether Obsidian's parser saw a bare URL or an autolink exactly there (not code, a comment, math...). */
-function parsedAsLink(state: EditorState, from: number, to: number): boolean {
+/**
+ * Whether Obsidian's parser saw a link exactly there (not code, a comment, math...):
+ * a bare URL or an autolink, or for a `[text](url)` line the link's target.
+ */
+function parsedAsLink(state: EditorState, from: number, to: number, textLink: boolean): boolean {
 	let start = -1;
 	let end = -1;
 	syntaxTree(state).iterate({
@@ -45,7 +54,7 @@ function parsedAsLink(state: EditorState, from: number, to: number): boolean {
 		to,
 		enter: (node) => {
 			const kind = classifyNode(node.name);
-			if (kind !== "bare" && kind !== "autolink") return;
+			if (textLink ? kind !== "target" : kind !== "bare" && kind !== "autolink") return;
 			if (start < 0 || node.from > end) start = node.from;
 			end = node.to;
 		},
@@ -64,27 +73,39 @@ function findCandidates(state: EditorState): Candidate[] {
 			if (isOwnParagraph(pending.before, text)) found.push(pending);
 			pending = null;
 		}
-		const link = standaloneUrl(text);
-		if (link && parsedAsLink(state, pos + link.start, pos + link.end)) {
-			pending = { url: link.url, lineFrom: pos, lineTo: pos + text.length, before: previous };
+		const link = standaloneUrl(text, { textLinks: true });
+		if (link && parsedAsLink(state, pos + link.start, pos + link.end, link.label !== undefined)) {
+			pending = { url: link.url, lineFrom: pos, lineTo: pos + text.length, label: link.label, before: previous };
 		}
 		previous = text;
 		pos += text.length + 1;
 	}
 	if (pending && isOwnParagraph(pending.before, undefined)) found.push(pending);
-	return found.map(({ url, lineFrom, lineTo }) => ({ url, lineFrom, lineTo }));
+	return found.map(({ url, lineFrom, lineTo, label }) => ({ url, lineFrom, lineTo, label }));
 }
 
-function lookFor(url: string, settings: LinkPeekSettings): CardLook {
-	return { compact: settings.compactCards, showImage: settings.showImages && !isExcluded(url, settings.noImageDomains) };
+/** Whether this candidate is drawn under the current settings. */
+function wanted(c: Candidate, settings: LinkPeekSettings): boolean {
+	return (c.label === undefined || settings.cardTextLinks) && !isExcluded(c.url, settings.excludedDomains);
 }
 
+function lookFor(c: Candidate, settings: LinkPeekSettings): CardLook {
+	return {
+		compact: settings.compactCards,
+		showImage: settings.showImages && !isExcluded(c.url, settings.noImageDomains),
+		label: c.label,
+	};
+}
+
+/** Puts the caret on the URL of the card's line, inside the `( )` for a `[text](url)` link. */
 function placeCaret(view: EditorView, el: HTMLElement): void {
-	view.dispatch({ selection: { anchor: view.posAtDOM(el) } });
+	const line = view.state.doc.lineAt(view.posAtDOM(el));
+	const link = standaloneUrl(line.text, { textLinks: true });
+	view.dispatch({ selection: { anchor: line.from + (link?.start ?? 0) } });
 	view.focus();
 }
 
-/** A standalone URL line drawn as a card. The line itself is untouched; the caret brings it back. */
+/** A standalone link line drawn as a card. The line itself is untouched; the caret brings it back. */
 class CardWidget extends WidgetType {
 	private readonly key: string;
 
@@ -145,14 +166,14 @@ function decorate(state: EditorState, candidates: Candidate[]): DecorationSet {
 	const ranges: Range<Decoration>[] = [];
 	const { selection } = state;
 	for (const c of candidates) {
-		if (isExcluded(c.url, settings.excludedDomains)) continue;
+		if (!wanted(c, settings)) continue;
 		if (selection.ranges.some((r) => touches(r.from, r.to, c.lineFrom, c.lineTo))) continue;
 		const result = ctx.service.get(c.url);
 		let meta: LinkMetadata | null;
 		if (result?.ok) meta = result.meta;
 		else if (!result && settings.blockCards === "fetch") meta = null;
 		else continue;
-		const widget = new CardWidget(c.url, meta, lookFor(c.url, settings));
+		const widget = new CardWidget(c.url, meta, lookFor(c, settings));
 		ranges.push(Decoration.replace({ widget, block: true }).range(c.lineFrom, c.lineTo));
 	}
 	return Decoration.set(ranges);
@@ -170,6 +191,7 @@ const cardsField = StateField.define<CardsState>({
 				url: c.url,
 				lineFrom: tr.changes.mapPos(c.lineFrom),
 				lineTo: tr.changes.mapPos(c.lineTo, 1),
+				label: c.label,
 			}));
 			return { candidates, decorations: value.decorations.map(tr.changes) };
 		}
@@ -239,9 +261,9 @@ class CardsView {
 		const { from, to } = this.view.viewport;
 		const candidates = this.view.state.field(cardsField, false)?.candidates ?? [];
 		const urls = candidates
-			.filter((c) => c.lineTo >= from && c.lineFrom <= to)
+			.filter((c) => c.lineTo >= from && c.lineFrom <= to && wanted(c, settings))
 			.map((c) => c.url)
-			.filter((url) => !isExcluded(url, settings.excludedDomains) && !this.ctx.service.get(url));
+			.filter((url) => !this.ctx.service.get(url));
 		if (urls.length > 0) this.ctx.prefetch.enqueue(urls);
 	}
 }
