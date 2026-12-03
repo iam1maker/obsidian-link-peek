@@ -7,6 +7,18 @@ goes through the humanizer pass before it lands here.
 The forum account cannot post links yet, so entries point to the GitHub releases page in
 words instead of with a URL.
 
+## 0.5.0 (2026-12-03)
+
+0.5.0 is out. A [text](url) link that sits alone on its line can now show as a link card, the same way a bare URL already could. Someone asked for this on GitHub: most links in notes are written that way, and pasting a URL often produces one.
+
+- It's off by default. Turn on "Text links too" under Settings > Link Peek > Link cards (link cards themselves have to be on).
+- The card uses the text you wrote as its title. The image, description and site come from the page.
+- Links in lists, quotes and tables stay as they are, and so do image links, badges and lines with more than one link.
+- Alt/Option-click, or Edit URL in the right-click menu, puts the cursor on the URL inside the parentheses.
+- The note itself doesn't change. Turn the setting off and the links look the way they did before.
+
+Release notes are on the GitHub releases page, tag 0.5.0 (repo link is in the first post; this account can't post links yet).
+
 ## 0.4.3 (2026-10-30)
 
 0.4.3 is a small fix. With the Minimal theme and the Minimal Theme Settings plugin, the "Maximize media" option (on by default) stretched Link Peek's site icons to the full width of the line. The icon ended up on a line of its own and the page title dropped to the next one. That hit inline link titles, favicons on text links, link cards and the hover card header. The icons now keep their size with that option on. They also carry a width attribute, which full-width image rules in other themes usually skip.

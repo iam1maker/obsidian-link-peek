@@ -1,6 +1,6 @@
 # Link Peek roadmap
 
-Last reviewed: 2026-10-30 (0.4.3 favicon size fix). Status markers: `[ ]` planned, `[~]` in progress, `[x]` shipped.
+Last reviewed: 2026-12-03 (0.5.0 text links as cards). Status markers: `[ ]` planned, `[~]` in progress, `[x]` shipped.
 
 ## Positioning
 
@@ -135,6 +135,8 @@ Preview, Reading view and Canvas; URL Enricher's card style is Live Preview only
 - [x] 0.4.3: favicons keep their size when the theme stretches note images (Minimal Theme Settings "Maximize media", on by default); favicon `<img>`s carry width/height attributes.
 
 ## 0.5 — text links as cards
+
+Shipped as 0.5.0 on 2026-12-03.
 
 Requested in issue #4 (2026-11-30): `[text](url)` alone on its line should become a card too,
 since most links in notes are written that way and pasting often produces them. Opt-in toggle
