@@ -17,10 +17,16 @@ export interface CardLook {
 	label?: string;
 }
 
-/** Identity of what a card shows, so editors and Reading view skip re-renders that change nothing. */
-export function cardKey(meta: LinkMetadata | null, look: CardLook): string {
-	if (!meta) return `loading|${look.compact}`;
-	return [meta.url, meta.title, meta.description, meta.image, meta.favicon, meta.fileKind, look.compact, look.showImage, look.label ?? ""].join("|");
+/**
+ * Identity of what a card shows, so editors and Reading view skip re-renders
+ * that change nothing. `version` is the cache revision of the URL (see
+ * `MetadataCache.version`): without it two different results could produce the
+ * same joined key (fields contain `|`), and a background refresh swapping the
+ * og:image/favicon would not redraw.
+ */
+export function cardKey(meta: LinkMetadata | null, look: CardLook, version = 0): string {
+	if (!meta) return `loading|${look.compact}|${version}`;
+	return [meta.url, meta.title, meta.description, meta.image, meta.favicon, meta.fileKind, look.compact, look.showImage, look.label ?? "", version].join("|");
 }
 
 /**

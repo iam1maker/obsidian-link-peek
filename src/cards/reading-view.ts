@@ -1,4 +1,5 @@
 import { MarkdownRenderChild, type Plugin } from "obsidian";
+import { normalizeUrl } from "../cache";
 import { divFor, openUrl, showLinkMenu } from "../inline/chip";
 import { isBareAnchor, isHttpUrl } from "../inline/classify";
 import type { InlineContext } from "../inline/context";
@@ -30,7 +31,12 @@ class CardReadingChild extends MarkdownRenderChild {
 	}
 
 	onload(): void {
-		this.register(this.ctx.onRefresh(() => this.apply()));
+		this.register(
+			this.ctx.onRefresh((changed) => {
+				// Skip redraws that cannot touch this card.
+				if (!changed || changed.has(normalizeUrl(this.url))) this.apply();
+			}),
+		);
 		this.apply();
 	}
 
@@ -60,7 +66,7 @@ class CardReadingChild extends MarkdownRenderChild {
 			showImage: settings.showImages && !isExcluded(this.url, settings.noImageDomains),
 			label: this.label,
 		};
-		const key = cardKey(meta, look);
+		const key = cardKey(meta, look, this.ctx.service.version(this.url));
 		if (key === this.shown) return;
 		this.shown = key;
 		if (!this.card) {

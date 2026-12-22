@@ -2,6 +2,7 @@ import { syntaxTree } from "@codemirror/language";
 import { type EditorState, Facet, type Range, StateEffect, StateField, type Text } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
 import { editorInfoField, editorLivePreviewField } from "obsidian";
+import { normalizeUrl } from "../cache";
 import { divFor, openUrl, showLinkMenu } from "../inline/chip";
 import { classifyNode, touches } from "../inline/classify";
 import type { InlineContext } from "../inline/context";
@@ -113,9 +114,10 @@ class CardWidget extends WidgetType {
 		readonly url: string,
 		private meta: LinkMetadata | null,
 		private look: CardLook,
+		version: number,
 	) {
 		super();
-		this.key = cardKey(meta, look);
+		this.key = cardKey(meta, look, version);
 	}
 
 	eq(other: CardWidget): boolean {
@@ -173,7 +175,7 @@ function decorate(state: EditorState, candidates: Candidate[]): DecorationSet {
 		if (result?.ok) meta = result.meta;
 		else if (!result && settings.blockCards === "fetch") meta = null;
 		else continue;
-		const widget = new CardWidget(c.url, meta, lookFor(c, settings));
+		const widget = new CardWidget(c.url, meta, lookFor(c, settings), ctx.service.version(c.url));
 		ranges.push(Decoration.replace({ widget, block: true }).range(c.lineFrom, c.lineTo));
 	}
 	return Decoration.set(ranges);
@@ -229,7 +231,7 @@ class CardsView {
 		private view: EditorView,
 		private ctx: InlineContext,
 	) {
-		this.unsubscribe = ctx.onRefresh(() => this.scheduleRefresh());
+		this.unsubscribe = ctx.onRefresh((changed) => this.scheduleRefresh(changed));
 		this.prefetch();
 	}
 
@@ -246,13 +248,21 @@ class CardsView {
 	}
 
 	/** Coalesced to the next tick: dispatching from a promise callback can land mid-update. */
-	private scheduleRefresh(): void {
+	private scheduleRefresh(changed: ReadonlySet<string> | null): void {
+		// A batch of results usually touches none of this view's links: skip the redraw.
+		if (changed && !this.affected(changed)) return;
 		if (this.timer !== null || this.destroyed) return;
 		this.timer = this.view.dom.win.setTimeout(() => {
 			this.timer = null;
 			if (this.destroyed || this.view.composing) return;
 			this.view.dispatch({ effects: cardRefreshEffect.of(null) });
 		}, 0);
+	}
+
+	/** Whether any candidate of this view is among the changed URLs. */
+	private affected(changed: ReadonlySet<string>): boolean {
+		const candidates = this.view.state.field(cardsField, false)?.candidates ?? [];
+		return candidates.some((c) => changed.has(normalizeUrl(c.url)));
 	}
 
 	private prefetch(): void {

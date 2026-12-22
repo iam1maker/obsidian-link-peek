@@ -1,4 +1,5 @@
 import { MarkdownRenderChild, type Plugin } from "obsidian";
+import { normalizeUrl } from "../cache";
 import { isExcluded } from "../settings";
 import { appendIcon, fillChip } from "./chip";
 import { isBareAnchor, isHttpUrl } from "./classify";
@@ -21,6 +22,9 @@ interface DecoratedAnchor {
  * context menu and the hover card keep working unchanged.
  */
 class InlineReadingChild extends MarkdownRenderChild {
+	/** Normalized URLs of `items`, for filtering cache change batches. */
+	private readonly urls: Set<string>;
+
 	constructor(
 		containerEl: HTMLElement,
 		private items: DecoratedAnchor[],
@@ -28,11 +32,22 @@ class InlineReadingChild extends MarkdownRenderChild {
 		private ctx: InlineContext,
 	) {
 		super(containerEl);
+		this.urls = new Set(items.map((item) => normalizeUrl(item.url)));
 	}
 
 	onload(): void {
-		this.register(this.ctx.onRefresh(() => this.apply()));
+		this.register(
+			this.ctx.onRefresh((changed) => {
+				// Skip redraws that cannot touch this section.
+				if (!changed || this.affected(changed)) this.apply();
+			}),
+		);
 		this.apply();
+	}
+
+	private affected(changed: ReadonlySet<string>): boolean {
+		for (const url of this.urls) if (changed.has(url)) return true;
+		return false;
 	}
 
 	onunload(): void {
@@ -54,7 +69,8 @@ class InlineReadingChild extends MarkdownRenderChild {
 
 			if (item.bare) {
 				const label = wanted ? chipLabel(meta, settings.inlineMaxTitle) : null;
-				const key = label ? `${label.title}|${label.favicon ?? ""}` : "";
+				// The cache version keeps redraws honest even when two results share a key.
+				const key = label ? `${label.title}|${label.favicon ?? ""}|${service.version(item.url)}` : "";
 				if (key === item.shown) continue;
 				if (label) {
 					fillChip(item.a, label);
@@ -67,7 +83,7 @@ class InlineReadingChild extends MarkdownRenderChild {
 			}
 
 			const favicon = wanted ? (meta?.favicon ?? null) : null;
-			const key = favicon ?? "";
+			const key = `${favicon ?? ""}|${service.version(item.url)}`;
 			if (key === item.shown) continue;
 			item.a.querySelector(":scope > .lpk-link-icon")?.remove();
 			if (favicon) appendIcon(item.a, favicon, "lpk-link-icon", true);

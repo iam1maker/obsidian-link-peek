@@ -2,6 +2,7 @@ import { syntaxTree } from "@codemirror/language";
 import { Prec, type Range, StateEffect, type EditorState } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
 import { editorInfoField, editorLivePreviewField } from "obsidian";
+import { normalizeUrl } from "../cache";
 import { isCarded } from "../cards/live-preview";
 import { isExcluded } from "../settings";
 import { appendIcon, fillChip, openUrl, showLinkMenu, spanFor } from "./chip";
@@ -20,16 +21,25 @@ function placeCaret(view: EditorView, el: HTMLElement): void {
 
 /** A bare URL shown as favicon + title. The source text is untouched; the caret brings it back. */
 class ChipWidget extends WidgetType {
+	/** Cache revision at build time, so a background refresh always redraws. */
+	private readonly version: number;
+
 	constructor(
 		readonly url: string,
 		readonly label: ChipLabel,
 		private ctx: InlineContext,
 	) {
 		super();
+		this.version = ctx.service.version(url);
 	}
 
 	eq(other: ChipWidget): boolean {
-		return other.url === this.url && other.label.title === this.label.title && other.label.favicon === this.label.favicon;
+		return (
+			other.url === this.url &&
+			other.version === this.version &&
+			other.label.title === this.label.title &&
+			other.label.favicon === this.label.favicon
+		);
 	}
 
 	toDOM(view: EditorView): HTMLElement {
@@ -129,6 +139,8 @@ function urlNodes(view: EditorView): UrlNode[] {
 class InlineLinksView {
 	chips: DecorationSet = Decoration.none;
 	icons: DecorationSet = Decoration.none;
+	/** Every link URL in the visible ranges, so cache changes can be checked against this view. */
+	private urls = new Set<string>();
 	private timer: number | null = null;
 	private destroyed = false;
 	private unsubscribe: () => void;
@@ -138,7 +150,7 @@ class InlineLinksView {
 		private ctx: InlineContext,
 	) {
 		this.build();
-		this.unsubscribe = ctx.onRefresh(() => this.scheduleRefresh());
+		this.unsubscribe = ctx.onRefresh((changed) => this.scheduleRefresh(changed));
 	}
 
 	update(update: ViewUpdate): void {
@@ -166,13 +178,21 @@ class InlineLinksView {
 	 * refresh on the next tick: dispatching straight from a promise callback can
 	 * land in the middle of a CodeMirror update and throw.
 	 */
-	private scheduleRefresh(): void {
+	private scheduleRefresh(changed: ReadonlySet<string> | null): void {
+		// Most result batches touch none of this view's links: skip the rebuild.
+		if (changed && !this.affected(changed)) return;
 		if (this.timer !== null || this.destroyed) return;
 		this.timer = this.view.dom.win.setTimeout(() => {
 			this.timer = null;
 			if (this.destroyed || this.view.composing) return;
 			this.view.dispatch({ effects: refreshEffect.of(null) });
 		}, 0);
+	}
+
+	/** Whether any link this view draws is among the changed URLs. */
+	private affected(changed: ReadonlySet<string>): boolean {
+		for (const url of this.urls) if (changed.has(url)) return true;
+		return false;
 	}
 
 	private optedOut(): boolean {
@@ -186,6 +206,7 @@ class InlineLinksView {
 		const wantIcons = settings.inlineFavicons;
 		this.chips = Decoration.none;
 		this.icons = Decoration.none;
+		this.urls = new Set();
 		if (!isLivePreview(this.view.state) || (!wantChips && !wantIcons) || this.optedOut()) return;
 
 		const { doc, selection } = this.view.state;
@@ -198,6 +219,7 @@ class InlineLinksView {
 		for (const node of urlNodes(this.view)) {
 			const url = doc.sliceString(node.from, node.to).trim();
 			if (!isHttpUrl(url) || isExcluded(url, settings.excludedDomains)) continue;
+			this.urls.add(normalizeUrl(url));
 			if (isCarded(this.view.state, node.from)) continue;
 
 			if (node.kind === "target") {
