@@ -10,7 +10,7 @@ import { inlineEditorExtension } from "./inline/live-preview";
 import { Prefetcher } from "./inline/prefetch";
 import { registerReadingView } from "./inline/reading-view";
 import { fetchMetadata } from "./metadata/fetch";
-import { MetadataService } from "./metadata/service";
+import { MetadataService, type ChangeListener } from "./metadata/service";
 import { DEFAULT_SETTINGS, FAILURE_TTL_MS, LinkPeekSettingTab, ttlMsFromDays, type LinkPeekSettings } from "./settings";
 
 interface PersistedData {
@@ -30,7 +30,7 @@ export default class LinkPeekPlugin extends Plugin {
 
 	private prefetch!: Prefetcher;
 	/** Listeners for changes that are not cache changes (settings, per-note switch). */
-	private refreshListeners = new Set<() => void>();
+	private refreshListeners = new Set<ChangeListener>();
 	/** Last known per-note switch per path, so frontmatter edits only refresh when it flips. */
 	private optOutByPath = new Map<string, boolean>();
 
@@ -148,6 +148,7 @@ export default class LinkPeekPlugin extends Plugin {
 			maxEntries: this.settings.maxCacheEntries,
 		});
 		if (this.settings.inlineTitles !== "fetch" && this.settings.blockCards !== "fetch") this.prefetch.clear();
+		this.debug.hover.refreshBindings();
 		this.notifyRefresh();
 		await this.saveAll();
 	}
@@ -160,7 +161,8 @@ export default class LinkPeekPlugin extends Plugin {
 	}
 
 	private notifyRefresh(): void {
-		for (const listener of [...this.refreshListeners]) listener();
+		// Settings and per-note switches can affect everything: `null` = full refresh.
+		for (const listener of [...this.refreshListeners]) listener(null);
 	}
 
 	private async saveAll(): Promise<void> {

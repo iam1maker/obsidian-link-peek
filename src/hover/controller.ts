@@ -1,7 +1,7 @@
 import { Component, type Editor, Notice, Platform, type Plugin } from "obsidian";
 import type { EditorView } from "@codemirror/view";
 import { t } from "../i18n";
-import type { MetadataService } from "../metadata/service";
+import type { FetchConsumer, MetadataService } from "../metadata/service";
 import type { MetadataResult } from "../metadata/types";
 import { isExcluded, type LinkPeekSettings } from "../settings";
 import { asElement, LinkPopover, type PopoverState } from "./popover";
@@ -21,9 +21,13 @@ interface PendingHover {
 	event: MouseEvent;
 }
 
-/** Everything we hold per window: the listeners (a Component, so they unload together) and the card. */
+/** Everything we hold per window: the listeners (Components, so they unload together) and the card. */
 interface WindowBinding {
-	component: Component;
+	doc: Document;
+	/** mouseover/mousemove/mouseout, bound only while hover previews are enabled. */
+	mouse: Component | null;
+	/** keydown/scroll/mousedown, bound only while a hover is pending or a card is open. */
+	extra: Component | null;
 	popover: LinkPopover;
 }
 
@@ -50,6 +54,8 @@ export class HoverController {
 	private currentAnchor: Element | null = null;
 	/** Last pointer position we acted on; movement is measured from here. */
 	private lastPointer: Point | null = null;
+	/** Our interest in the in-flight fetch for the open card; dropped when the card closes first. */
+	private fetchToken: FetchConsumer | null = null;
 
 	constructor(
 		private plugin: Plugin,
@@ -69,15 +75,6 @@ export class HoverController {
 
 	private bindWindow(doc: Document): void {
 		if (this.bindings.has(doc)) return;
-		const component = new Component();
-		this.plugin.addChild(component);
-		component.registerDomEvent(doc, "mouseover", this.onMouseOver);
-		component.registerDomEvent(doc, "mousemove", this.onMouseMove, { passive: true });
-		component.registerDomEvent(doc, "mouseout", this.onMouseOut);
-		component.registerDomEvent(doc, "keydown", this.onKeyDown);
-		component.registerDomEvent(doc, "scroll", this.onScroll, { capture: true, passive: true });
-		component.registerDomEvent(doc, "mousedown", this.onMouseDown, { capture: true });
-
 		const popover: LinkPopover = new LinkPopover(doc, {
 			options: () => {
 				const s = this.settings();
@@ -91,16 +88,61 @@ export class HoverController {
 			onClose: () => this.hideNow(true),
 			onRetry: (url) => void this.retry(popover, url),
 		});
-		this.bindings.set(doc, { component, popover });
+		this.bindings.set(doc, { doc, mouse: null, extra: null, popover });
+		this.syncListeners();
 	}
 
 	private unbindWindow(doc: Document): void {
 		const binding = this.bindings.get(doc);
 		if (!binding) return;
 		if (this.active === binding.popover) this.hideNow(true);
-		this.plugin.removeChild(binding.component);
+		if (binding.mouse) this.plugin.removeChild(binding.mouse);
+		if (binding.extra) this.plugin.removeChild(binding.extra);
 		binding.popover.destroy();
 		this.bindings.delete(doc);
+	}
+
+	/**
+	 * Listeners are bound only while they can matter: the mouse listeners exist
+	 * only while hover previews are enabled, and keydown/scroll/mousedown only
+	 * while a hover is pending or a card is open (Esc closes a pinned card,
+	 * scroll and click dismiss an unpinned one). Idle cost per window is 3
+	 * listeners instead of 6, and 0 with hover previews disabled.
+	 */
+	private syncListeners(): void {
+		const wantMouse = this.settings().enabled;
+		const activeDoc = this.active?.doc ?? this.pending?.target.ownerDocument ?? null;
+		for (const binding of this.bindings.values()) {
+			const { doc } = binding;
+			if (wantMouse && !binding.mouse) {
+				const mouse = new Component();
+				this.plugin.addChild(mouse);
+				mouse.registerDomEvent(doc, "mouseover", this.onMouseOver);
+				mouse.registerDomEvent(doc, "mousemove", this.onMouseMove, { passive: true });
+				mouse.registerDomEvent(doc, "mouseout", this.onMouseOut);
+				binding.mouse = mouse;
+			} else if (!wantMouse && binding.mouse) {
+				this.plugin.removeChild(binding.mouse);
+				binding.mouse = null;
+			}
+			const wantExtra = activeDoc === doc;
+			if (wantExtra && !binding.extra) {
+				const extra = new Component();
+				this.plugin.addChild(extra);
+				extra.registerDomEvent(doc, "keydown", this.onKeyDown);
+				extra.registerDomEvent(doc, "scroll", this.onScroll, { capture: true, passive: true });
+				extra.registerDomEvent(doc, "mousedown", this.onMouseDown, { capture: true });
+				binding.extra = extra;
+			} else if (!wantExtra && binding.extra) {
+				this.plugin.removeChild(binding.extra);
+				binding.extra = null;
+			}
+		}
+	}
+
+	/** Re-evaluate the listener set after a settings change (`enabled` flipped). */
+	refreshBindings(): void {
+		this.syncListeners();
 	}
 
 	private popoverFor(doc: Document): LinkPopover {
@@ -160,6 +202,7 @@ export class HoverController {
 		if (!url) {
 			this.cancelShow();
 			this.pending = null;
+			this.syncListeners();
 			if (this.currentUrl) this.scheduleHide();
 			return;
 		}
@@ -168,6 +211,7 @@ export class HoverController {
 		if (url === this.currentUrl) {
 			this.cancelShow();
 			this.pending = null;
+			this.syncListeners();
 			return;
 		}
 
@@ -180,6 +224,7 @@ export class HoverController {
 
 		this.cancelShow();
 		this.pending = { url, target, event };
+		this.syncListeners();
 		if (modifierHeld(event, settings.triggerModifier, Platform.isMacOS)) this.startShowTimer();
 	}
 
@@ -191,6 +236,7 @@ export class HoverController {
 		if (toEl && this.currentAnchor?.contains(toEl)) return;
 		this.cancelShow();
 		this.pending = null;
+		this.syncListeners();
 		if (this.currentUrl) this.scheduleHide();
 	};
 
@@ -266,18 +312,26 @@ export class HoverController {
 		this.active = popover;
 		this.currentUrl = url;
 		this.currentAnchor = anchor;
+		// A consumer token lets the service drop the fetch result when this card
+		// closes before the request settles (rapid link sweeps): no cache write,
+		// no notify, no persisted re-save. It never cancels the request itself —
+		// the same in-flight fetch may still be serving prefetch or another window.
+		if (this.fetchToken) this.service.abandon(this.fetchToken);
+		const token: FetchConsumer = {};
+		this.fetchToken = token;
+		this.syncListeners();
 
 		const cached = this.service.get(url);
 		if (cached) {
 			popover.show(anchorRect, toState(url, cached));
 			// Old metadata shows at once; a refresh in the background replaces it when it lands.
-			const fresh = await this.service.revalidate(url);
+			const fresh = await this.service.revalidate(url, token);
 			if (fresh?.ok && this.currentUrl === url && this.active === popover) popover.update(toState(url, fresh));
 			return;
 		}
 
 		popover.show(anchorRect, { kind: "loading", url });
-		const result = await this.service.lookup(url);
+		const result = await this.service.lookup(url, token);
 		// The pointer may have moved on while we were fetching.
 		if (this.currentUrl !== url || this.active !== popover) return;
 		popover.update(toState(url, result));
@@ -322,8 +376,13 @@ export class HoverController {
 		this.pending = null;
 		this.currentUrl = null;
 		this.currentAnchor = null;
+		if (this.fetchToken) {
+			this.service.abandon(this.fetchToken);
+			this.fetchToken = null;
+		}
 		this.active?.hide();
 		this.active = null;
+		this.syncListeners();
 	};
 
 	private destroy(): void {
