@@ -4,7 +4,7 @@ import { describeError } from "../metadata/errors";
 import { FILE_ICONS, fileKindOf } from "../metadata/files";
 import type { ErrorKind, LinkMetadata } from "../metadata/types";
 import { displayUrl, hostnameOf } from "../metadata/parse";
-import { ICON_SIZE_ATTRS } from "../inline/chip";
+import { appendIcon } from "../inline/chip";
 
 const VIEWPORT_MARGIN = 8;
 const ANCHOR_GAP = 6;
@@ -169,11 +169,8 @@ export class LinkPopover {
 	private renderHeader(siteName: string | null, favicon: string | null, url: string): void {
 		const header = this.el.createDiv({ cls: "lpk-header" });
 		if (favicon) {
-			const icon = header.createEl("img", {
-				cls: "lpk-favicon",
-				attr: { src: favicon, alt: "", referrerpolicy: "no-referrer", ...ICON_SIZE_ATTRS },
-			});
-			icon.addEventListener("error", () => icon.remove(), { once: true });
+			// Through appendIcon: same-src favicons are reused across cards.
+			appendIcon(header, favicon, "lpk-favicon");
 		} else {
 			setIcon(header.createSpan({ cls: "lpk-favicon lpk-favicon-fallback" }), "globe");
 		}

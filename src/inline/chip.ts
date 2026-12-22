@@ -29,13 +29,42 @@ export function fillChip(el: HTMLElement, label: ChipLabel): void {
  */
 export const ICON_SIZE_ATTRS = { width: "16", height: "16" } as const;
 
+/**
+ * Favicon images that already loaded, per document. A second chip with the
+ * same source clones the loaded element instead of creating a new `<img>`:
+ * one fetch (and one decode) per favicon per window, not one per card.
+ */
+const iconTemplates = new WeakMap<Document, Map<string, HTMLImageElement>>();
+
 /** A favicon `<img>` that removes itself when the site has none, so no broken-image glyph ever shows. */
 export function appendIcon(parent: HTMLElement, src: string, cls: string, prepend = false): HTMLImageElement {
-	const img = parent.createEl("img", {
-		cls,
-		attr: { src, alt: "", referrerpolicy: "no-referrer", draggable: "false", ...ICON_SIZE_ATTRS },
-	});
+	const doc = parent.ownerDocument;
+	const templates = iconTemplates.get(doc) ?? new Map<string, HTMLImageElement>();
+	iconTemplates.set(doc, templates);
+
+	const template = templates.get(src);
+	const img = template ? (template.cloneNode(false) as HTMLImageElement) : doc.createElement("img");
+	img.className = cls;
+	if (!template) {
+		img.setAttribute("src", src);
+		img.setAttribute("alt", "");
+		img.setAttribute("referrerpolicy", "no-referrer");
+		img.setAttribute("draggable", "false");
+		// Icons never carry the card: decode late and fetch last.
+		img.setAttribute("decoding", "async");
+		img.setAttribute("fetchpriority", "low");
+		for (const [name, value] of Object.entries(ICON_SIZE_ATTRS)) img.setAttribute(name, value);
+		// Once it loaded, later same-src icons clone the bitmap instead of refetching.
+		img.addEventListener(
+			"load",
+			() => {
+				if (!templates.has(src)) templates.set(src, img);
+			},
+			{ once: true },
+		);
+	}
 	if (prepend) parent.prepend(img);
+	else parent.appendChild(img);
 	img.addEventListener("error", () => img.remove(), { once: true });
 	return img;
 }
