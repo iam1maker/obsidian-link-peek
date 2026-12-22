@@ -81,4 +81,41 @@ describe("MetadataCache", () => {
 		expect(cache.size).toBe(2);
 		expect(cache.get("https://a.com/5")).not.toBeNull();
 	});
+
+	it("restores eviction order from lastAccess, not serialized order", () => {
+		const { cache: restored } = makeCache();
+		const entry = (url: string, lastAccess: number) => [url, { result: ok(url), fetchedAt: 1_000_000, lastAccess }] as const;
+		restored.fromJSON(
+			Object.fromEntries([
+				// Serialized in LRU order /3, /1, /2 — eviction must still start at /1.
+				entry("https://a.com/3", 1_000_300),
+				entry("https://a.com/1", 1_000_100),
+				entry("https://a.com/2", 1_000_200),
+			]),
+		);
+		// maxEntries is 3: the next insert evicts the oldest by lastAccess (/1),
+		// not the first serialized entry (/3) and not the entry just inserted.
+		restored.set("https://a.com/4", ok("https://a.com/4"));
+		expect(restored.size).toBe(3);
+		expect(restored.get("https://a.com/1")).toBeNull();
+		expect(restored.get("https://a.com/2")).not.toBeNull();
+		expect(restored.get("https://a.com/3")).not.toBeNull();
+		expect(restored.get("https://a.com/4")).not.toBeNull();
+	});
+
+	it("reports whether set() changed content, and versions bump only on change", () => {
+		const { cache } = makeCache();
+		expect(cache.set("https://a.com", ok("https://a.com"))).toBe(true);
+		const version = cache.version("https://a.com");
+		// A identical revalidation answer touches the clock fields but is not a change.
+		expect(cache.set("https://a.com", ok("https://a.com"))).toBe(false);
+		expect(cache.version("https://a.com")).toBe(version);
+		// A different answer is.
+		const updated: MetadataResult = {
+			ok: true,
+			meta: { url: "https://a.com", title: "new", description: null, image: null, favicon: null, siteName: null, contentType: "text/html" },
+		};
+		expect(cache.set("https://a.com", updated)).toBe(true);
+		expect(cache.version("https://a.com")).toBeGreaterThan(version);
+	});
 });
